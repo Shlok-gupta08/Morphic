@@ -17,7 +17,7 @@
     "build": "cd client && npm run build",
     "start": "cd server && npm start",
     "install:all": "npm install && cd server && npm install && cd ../client && npm install",
-    "setup": "powershell -ExecutionPolicy Bypass -File install_deps.ps1",
+    "setup": "node -e \"const { execSync } = require('child_process'); if (process.platform === 'win32') { console.log('Starting Windows dependency installer...'); execSync('scripts\\\\INSTALL-WINDOWS.bat', { stdio: 'inherit' }); } else if (process.platform === 'darwin') { console.log('Starting macOS dependency installer...'); execSync('bash scripts/INSTALL-MAC.sh', { stdio: 'inherit' }); } else { console.log('Starting Linux dependency installer...'); execSync('bash scripts/INSTALL-LINUX.sh', { stdio: 'inherit' }); }\"",
     "build:server": "cd server && npm run build",
     "build:all": "npm run build:server && npm run build"
   },
