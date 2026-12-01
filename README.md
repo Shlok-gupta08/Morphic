@@ -6,7 +6,7 @@
 
 **A powerful, privacy-first file converter that runs entirely on your machine.**
 
-*No cloud uploads. No file size limits. No subscriptions.*
+*Local processing. No subscriptions. Up to 500 MB per file.*
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 [![Node.js](https://img.shields.io/badge/Node.js-18+-green.svg)](https://nodejs.org/)
@@ -101,14 +101,34 @@ powershell -ExecutionPolicy Bypass -File scripts/Create-Shortcut.ps1
 |------|-------------|
 | **Compress Files** | Reduce PDF and image file sizes with quality presets |
 | **Repair PDF** | Fix corrupted or broken PDF files |
-| **Flatten PDF** | Flatten form fields and annotations |
+| **Flatten PDF** | Flatten form fields |
 | **OCR** | Extract text from images and scanned PDFs |
 | **File Info** | View detailed metadata for PDFs, images, and videos |
+
+### Suite improvements
+
+- **Batch image conversion:** select multiple images for a ZIP download, or choose PDF to combine them in selection order. Quality and resize settings apply to image conversion.
+- **Document conversion:** available formats now follow the source file family. Writer documents, spreadsheets and presentations can convert within their family or export to PDF. PDF imports support Writer formats; layout reconstruction can be lossy.
+- **Page selections:** extract, remove and rotate accept expressions such as `1-3, 5`. Leave the rotation selection blank for every page. Split uses `;` between output documents, such as `1-3;4-6`. Invalid ranges are rejected rather than silently clipped.
+- **Metadata editing:** select a PDF in File Info to edit or clear its title, author, subject and creator, then download the updated file.
+- **Searchable PDF OCR:** the fallback adds a positioned Unicode text layer while retaining original page content and dimensions.
+- **Reliable results:** repair and password removal verify command success; ZIP conversion failures return readable errors; downloads retain their actual output type and name. File selections track Clear, Undo and restored sessions.
+
+External engines remain required for their respective tools: LibreOffice for office documents, Ghostscript for PDF rendering/compression, QPDF for repair/passwords, Tesseract for OCR, ImageMagick for BMP/ICO/SVG output, FFmpeg for media, and Calibre for ebooks. HEIC decoding depends on the installed image libraries. HEIC/HEIF output is unavailable; compression exports those inputs as PNG by default. OCR languages require installed language data; the JavaScript fallback may download language models on first use. Flatten currently handles PDF form fields, not arbitrary annotations.
+
+### Validation
+
+```bash
+npm test
+npm run build:all
+```
+
+The integration suite creates real PDF, image, form and video fixtures and tests conversions, page operations, ZIP contents, metadata, errors, OCR searchability and password roundtrips. Tests requiring an unavailable native engine are reported as skipped. GitHub Actions installs the tested engines and runs both commands.
 
 ### Why Morphic?
 
 - 🔒 **100% Local** — All processing happens on your machine. Your files never leave your computer.
-- 📁 **No File Limits** — Process files of any size without restrictions.
+- 📁 **Large Files** — Upload files up to 500 MB each, with up to 100 files per batch.
 - 🎨 **Modern UI** — Clean, intuitive interface with dark mode support.
 - ⚡ **Fast** — Native performance with no upload/download delays.
 - 🔄 **Undo/Redo** — Full history support with keyboard shortcuts (Ctrl+Z / Ctrl+Y).

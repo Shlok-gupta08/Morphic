@@ -20,7 +20,7 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
     });
     res.send(result);
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    res.status(err.status || 500).json({ error: err.message });
   }
 });
 

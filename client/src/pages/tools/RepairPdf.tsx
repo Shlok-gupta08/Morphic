@@ -155,7 +155,7 @@ return (
       </div>
     }
   >
-    <FileDropzone
+    <FileDropzone selectedFiles={state.files}
       onFilesSelected={(files) => setState(prev => ({ ...prev, files }))}
       accept={{ 'application/pdf': ['.pdf'] }}
       label="Drop your broken PDF here"

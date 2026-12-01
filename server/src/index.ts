@@ -21,7 +21,7 @@ const app = express();
 
 // ─── Middleware ───────────────────────────────────────────
 
-app.use(cors());
+app.use(cors({ exposedHeaders: ['Content-Disposition', 'X-Original-Size', 'X-Compressed-Size'] }));
 app.use(express.json({ limit: config.uploadLimit }));
 app.use(express.urlencoded({ extended: true, limit: config.uploadLimit }));
 
@@ -55,13 +55,19 @@ app.get('/api/deps', (_req, res) => {
   res.json({ dependencies: deps });
 });
 
+app.use('/api', (_req, res) => { res.status(404).json({ error: 'API endpoint not found' }); });
+app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  const status = err instanceof multer.MulterError ? (err.code === 'LIMIT_FILE_SIZE' ? 413 : 400) : err.status || 500;
+  res.status(status).json({ error: err.message || 'Request failed' });
+});
+
 // ─── Serve React Frontend (production) ───────────────────
 
 const clientDist = path.resolve(__dirname, '../../client/dist');
 if (fs.existsSync(clientDist)) {
   app.use(express.static(clientDist));
   // Catch-all route for SPA client-side routing (Express 5 syntax)
-  app.get('/*path', (_req, res) => {
+  app.get('/{*path}', (_req, res) => {
     res.sendFile(path.join(clientDist, 'index.html'));
   });
   logger.info('Serving frontend from client/dist');
@@ -70,7 +76,8 @@ if (fs.existsSync(clientDist)) {
 // ─── Start ───────────────────────────────────────────────
 
 const HOST = process.env.HOST || '0.0.0.0';
-app.listen(config.port, HOST, () => {
+export function startServer() {
+return app.listen(config.port, HOST, () => {
   logger.info(`╔══════════════════════════════════════════╗`);
   logger.info(`║  File Converter running on port ${config.port}      ║`);
   logger.info(`║  http://${HOST}:${config.port}                  ║`);
@@ -83,5 +90,9 @@ app.listen(config.port, HOST, () => {
   // Start temp file cleanup
   startTempCleanup();
 });
+
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) startServer();
 
 export default app;

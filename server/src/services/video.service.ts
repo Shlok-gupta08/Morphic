@@ -33,7 +33,9 @@ export async function convertVideo(buffer: Buffer, inputFilename: string, target
   try {
     const input = writeTempFile(tmpDir, inputFilename, buffer);
     const outName = path.basename(inputFilename, path.extname(inputFilename)) + '.' + targetFormat;
-    const output = path.join(tmpDir, outName);
+    const outputDir = path.join(tmpDir, 'output');
+    fs.mkdirSync(outputDir);
+    const output = path.join(outputDir, outName);
 
     const args: string[] = ['-y', '-i', input];
 

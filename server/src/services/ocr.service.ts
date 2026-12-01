@@ -116,96 +116,41 @@ export async function ocrPdf(pdfBuffer: Buffer, lang = 'eng'): Promise<Buffer> {
     // Step 2: Gather page images
     const pageFiles = fs.readdirSync(imagesDir)
       .filter(f => f.startsWith('page-') && f.endsWith('.png'))
-      .sort();
+      .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 
     if (pageFiles.length === 0) {
       throw new Error('Ghostscript produced no page images from the PDF');
     }
 
-    // Step 3: OCR each page image with native Tesseract (or Tesseract.js fallback)
-    const ocrResults: Array<{ text: string; width: number; height: number }> = [];
-    for (const pageFile of pageFiles) {
-      const imgPath = path.join(imagesDir, pageFile);
-      let text = '';
-      
-      // Try native Tesseract first
-      if (config.bins.tesseract) {
-        try {
-          const outputBase = path.join(imagesDir, `${pageFile}-out`);
-          const result = await exec(config.bins.tesseract, [
-            imgPath,
-            outputBase,
-            '-l', lang,
-          ], { timeoutMs: 60 * 1000 });
-          
-          if (result.code === 0 && fs.existsSync(`${outputBase}.txt`)) {
-            text = fs.readFileSync(`${outputBase}.txt`, 'utf-8').trim();
-          }
-        } catch {
-          // Native Tesseract failed, try Tesseract.js
-        }
-      }
-      
-      // Fallback to Tesseract.js if native failed
-      if (!text) {
-        try {
-          const imgBuffer = fs.readFileSync(imgPath);
-          const { data } = await Tesseract.recognize(imgBuffer, lang, {
-            logger: () => {},
-          });
-          text = data.text;
-        } catch {
-          // Both failed, use empty string
-        }
-      }
-      
-      ocrResults.push({
-        text,
-        width: 612,   // Default US Letter width in points
-        height: 792,  // Default US Letter height in points
-      });
-    }
-
-    // Step 4: Rebuild a text-only PDF with the extracted text
-    // Load the original PDF so we preserve layout/images,
-    // and use pdf-lib to overlay invisible text
+    // Tesseract generates a positioned, Unicode text layer. Overlay that layer
+    // on the original pages instead of truncating text or replacing the source.
+    const original = await PDFDocument.load(pdfBuffer);
+    let worker: Awaited<ReturnType<typeof Tesseract.createWorker>> | undefined;
     try {
-      const srcDoc = await PDFDocument.load(pdfBuffer, { ignoreEncryption: true });
-      const pages = srcDoc.getPages();
-
-      for (let i = 0; i < Math.min(pages.length, ocrResults.length); i++) {
-        const page = pages[i];
-        const { text } = ocrResults[i];
-        if (!text.trim()) continue;
-
-        // Add invisible text overlay so the PDF becomes searchable
-        const { width, height } = page.getSize();
-        const fontSize = 1; // Tiny invisible text
-        page.drawText(text.substring(0, 5000), {
-          x: 0,
-          y: height - fontSize,
-          size: fontSize,
-          opacity: 0, // Invisible — for searchability only
-        });
-      }
-
-      return Buffer.from(await srcDoc.save());
-    } catch {
-      // If we can't modify the original, create a new text-only PDF
-      const newDoc = await PDFDocument.create();
-      for (const { text } of ocrResults) {
-        const page = newDoc.addPage([612, 792]);
-        if (text.trim()) {
-          page.drawText(text.substring(0, 5000), {
-            x: 50,
-            y: 742,
-            size: 10,
-            maxWidth: 512,
-          });
+      for (const [index, pageFile] of pageFiles.entries()) {
+        const imgPath = path.join(imagesDir, pageFile);
+        const outputBase = path.join(imagesDir, `ocr-${index}`);
+        let searchable: Buffer | undefined;
+        try {
+          const result = await exec(config.bins.tesseract, [
+            imgPath, outputBase, '-l', lang, '-c', 'textonly_pdf=1', 'pdf',
+          ], { timeoutMs: 120000 });
+          if (result.code === 0 && fs.existsSync(`${outputBase}.pdf`)) searchable = readTempFile(`${outputBase}.pdf`);
+        } catch { /* Try the JavaScript engine below. */ }
+        if (!searchable) {
+          worker ??= await Tesseract.createWorker(lang);
+          await worker.recognize(readTempFile(imgPath));
+          const { data } = await worker.getPDF('OCR text layer', true);
+          searchable = Buffer.from(data);
         }
+        const layer = await PDFDocument.load(searchable);
+        const [embedded] = await original.embedPdf(layer, [0]);
+        const page = original.getPage(index);
+        page.drawPage(embedded, { x: 0, y: 0, width: page.getWidth(), height: page.getHeight() });
       }
-      return Buffer.from(await newDoc.save());
-    }
+      return Buffer.from(await original.save());
+    } finally { await worker?.terminate(); }
+
   } finally {
     cleanupTempDir(tmpDir);
   }

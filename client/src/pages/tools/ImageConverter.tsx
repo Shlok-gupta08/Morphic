@@ -5,7 +5,7 @@ import ToolPageWrapper from '@/components/shared/ToolPageWrapper';
 import FileDropzone from '@/components/shared/FileDropzone';
 import ProcessingResult, { type ProcessingStatus } from '@/components/shared/ProcessingResult';
 import PreviewPanel, { type PreviewResult } from '@/components/shared/PreviewPanel';
-import { convertFile, saveFile, downloadBlob } from '@/services/api';
+import { mergeImagesToPdf, batchConvert, resultFilename, convertFile, saveFile, downloadBlob } from '@/services/api';
 
 const IMAGE_FORMATS = ['png', 'jpg', 'jpeg', 'webp', 'tiff', 'avif', 'gif', 'bmp', 'svg', 'ico', 'pdf'];
 
@@ -45,11 +45,15 @@ export default function ImageConverter() {
       if (state.width) opts.width = state.width;
       if (state.height) opts.height = state.height;
 
-      const blob = await convertFile(state.files[0], state.targetFormat, opts);
+      const blob = state.files.length === 1
+        ? await convertFile(state.files[0], state.targetFormat, opts)
+        : state.targetFormat === 'pdf'
+          ? await mergeImagesToPdf(state.files)
+          : await batchConvert(state.files, state.targetFormat, opts);
 
       const newResult: PreviewResult = {
         id: crypto.randomUUID(),
-        name: `${state.files[0].name.replace(/\.[^.]+$/, '')}.${state.targetFormat}`,
+        name: resultFilename(blob, `${state.files[0].name.replace(/\.[^.]+$/, '')}.${state.targetFormat}`),
         blob
       };
 
@@ -169,15 +173,17 @@ export default function ImageConverter() {
         </div>
       }
     >
-      <FileDropzone
-        onFilesSelected={(files) => setState(prev => ({ ...prev, files }))}
+      <FileDropzone selectedFiles={state.files}
+        multiple
+        onFilesSelected={(files) => { setState(prev => ({ ...prev, files })); setStatus('idle'); setError(''); }}
         accept={{ 'image/*': ['.png', '.jpg', '.jpeg', '.webp', '.tiff', '.avif', '.gif', '.bmp', '.svg', '.heic', '.heif'] }}
-        label="Drop your image here"
+        label="Drop images here"
         hint="PNG, JPG, WebP, TIFF, AVIF, GIF, BMP, SVG, HEIC"
       />
 
       {state.files.length > 0 && (
         <div className="p-6 rounded-2xl bg-surface-100 border border-surface-300 space-y-5">
+          <p className="text-sm text-ink-muted">{state.files.length} image(s) selected. Multiple images download as a ZIP, or combine into one PDF.</p>
           {/* Format */}
           <div>
             <label className="text-xs font-medium text-ink-muted uppercase tracking-wider mb-2 block">

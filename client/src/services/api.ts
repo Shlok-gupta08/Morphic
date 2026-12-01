@@ -32,7 +32,9 @@ async function postBlob(
       },
     });
     if (onProgress) onProgress(100);
-    return res.data;
+    const disposition = String(res.headers['content-disposition'] || '');
+    const filename = disposition.match(/filename="([^"]+)"/)?.[1];
+    return filename ? new File([res.data], filename, { type: res.data.type }) : res.data;
   } catch (err: any) {
     // When responseType is 'blob', error responses also come as blobs
     // We need to parse them to get the actual error message
@@ -63,17 +65,17 @@ export async function convertFile(
   return postBlob('/convert', form, onProgress);
 }
 
-export async function batchConvert(files: File[], targetFormat: string): Promise<Blob> {
+export async function batchConvert(files: File[], targetFormat: string, opts: Record<string, string> = {}): Promise<Blob> {
   const form = new FormData();
   files.forEach(f => form.append('files', f));
   form.append('format', targetFormat);
-  const res = await api.post('/convert/batch', form, { responseType: 'blob' });
-  return res.data;
+  Object.entries(opts).forEach(([key, value]) => form.append(key, value));
+  return postBlob('/convert/batch', form);
 }
 
 export async function getSupportedFormats() {
   const res = await api.get('/convert/formats');
-  return res.data;
+  return res.data.conversions;
 }
 
 // ─── Image Compression ───────────────────────────────────
@@ -215,7 +217,7 @@ export function downloadBlob(blob: Blob, filename: string) {
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function getPickerTypes(ext: string) {
@@ -230,4 +232,14 @@ function getPickerTypes(ext: string) {
   const mime = mimeMap[ext];
   if (!mime) return [];
   return [{ description: `${ext.toUpperCase()} file`, accept: { [mime]: [`.${ext}`] } }];
+}
+
+export function resultFilename(blob: Blob, fallback: string): string {
+  return blob instanceof File ? blob.name : fallback;
+}
+
+export async function mergeImagesToPdf(files: File[]): Promise<Blob> {
+  const form = new FormData();
+  files.forEach(file => form.append('files', file));
+  return postBlob('/convert/images-to-pdf', form);
 }

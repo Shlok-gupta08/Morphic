@@ -1,7 +1,9 @@
+import { conversionTargets, imageOutputs } from '../services/formats.js';
+import { ValidationError, numberOption } from '../utils/validation.js';
 import { Router, Request, Response } from 'express';
 import { convertImage, getImageInfo, resizeImage, cropImage, rotateImage, flipImage, adjustImage, pdfToImages, imagesToPdf } from '../services/image.service.js';
 import { convertVideo, extractAudio, getMediaInfo, compressVideo, isVideoFormat, isAudioFormat } from '../services/video.service.js';
-import { officeToPdf, pdfToOffice, isOfficeFormat, convertEbook, isEbookFormat, htmlToPdf, markdownToPdf } from '../services/document.service.js';
+import { convertOffice, officeToPdf, pdfToOffice, isOfficeFormat, convertEbook, isEbookFormat, htmlToPdf, markdownToPdf } from '../services/document.service.js';
 import path from 'path';
 import archiver from 'archiver';
 
@@ -27,6 +29,9 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
     }
 
     const inputExt = path.extname(file.originalname).slice(1).toLowerCase();
+    if (!conversionTargets()[inputExt]?.includes(targetFormat)) {
+      throw new ValidationError(`Conversion from .${inputExt} to .${targetFormat} is not supported`);
+    }
     const baseName = path.basename(file.originalname, path.extname(file.originalname));
     const outputName = `${baseName}.${targetFormat}`;
 
@@ -38,6 +43,9 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
     if (isOfficeFormat(inputExt) && targetFormat === 'pdf') {
       result = await officeToPdf(file.buffer, file.originalname);
     }
+    else if (isOfficeFormat(inputExt) && isOfficeFormat(targetFormat)) {
+      result = await convertOffice(file.buffer, file.originalname, targetFormat);
+    }
     // PDF → Office format
     else if (inputExt === 'pdf' && isOfficeFormat(targetFormat)) {
       result = await pdfToOffice(file.buffer, targetFormat);
@@ -45,17 +53,16 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
     // PDF → Images
     else if (inputExt === 'pdf' && isImageFormat(targetFormat)) {
       const format = (targetFormat === 'jpg' || targetFormat === 'jpeg') ? 'jpeg' : 'png';
-      const images = await pdfToImages(file.buffer, format as 'png' | 'jpeg');
+      const rendered = await pdfToImages(file.buffer, format as 'png' | 'jpeg');
+      const images = await Promise.all(rendered.map(buf => convertImage(buf, targetFormat as any)));
 
       if (images.length === 1) {
         result = images[0];
       } else {
         // Multiple pages → ZIP
-        res.set({
-          'Content-Type': 'application/zip',
-          'Content-Disposition': `attachment; filename="${baseName}-images.zip"`,
-        });
+        res.attachment(`${baseName}-images.zip`);
         const archive = archiver('zip', { zlib: { level: 5 } });
+        archive.on('error', err => res.destroy(err));
         archive.pipe(res);
         images.forEach((buf, i) => {
           archive.append(buf, { name: `${baseName}-page-${i + 1}.${targetFormat}` });
@@ -70,14 +77,14 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
     }
     // Image → Image
     else if (isImageFormat(inputExt) && isImageFormat(targetFormat)) {
-      const quality = parseInt(req.body.quality) || 90;
-      const width = req.body.width ? parseInt(req.body.width) : undefined;
-      const height = req.body.height ? parseInt(req.body.height) : undefined;
+      const quality = numberOption(req.body.quality, 90, 1, 100, 'Quality', true);
+      const width = req.body.width ? numberOption(req.body.width, 1, 1, 50000, 'width', true) : undefined;
+      const height = req.body.height ? numberOption(req.body.height, 1, 1, 50000, 'height', true) : undefined;
       result = await convertImage(file.buffer, targetFormat as any, { quality, width, height });
     }
     // Video/Audio conversion
     else if ((isVideoFormat(inputExt) || isAudioFormat(inputExt)) &&
-             (isVideoFormat(targetFormat) || isAudioFormat(targetFormat))) {
+             (isVideoFormat(targetFormat) || isAudioFormat(targetFormat) || targetFormat === 'gif')) {
       result = await convertVideo(file.buffer, file.originalname, targetFormat as any, {
         resolution: req.body.resolution,
         bitrate: req.body.bitrate,
@@ -129,10 +136,7 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
       epub: 'application/epub+zip',
     };
 
-    res.set({
-      'Content-Type': mimeMap[targetFormat] || 'application/octet-stream',
-      'Content-Disposition': `attachment; filename="${outputName}"`,
-    });
+    res.attachment(outputName).type(mimeMap[targetFormat] || 'application/octet-stream');
     res.send(result);
   } catch (err: any) {
     // Enhanced error messages for common failures
@@ -151,7 +155,7 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
       hint = ' A required tool is not installed or not found in PATH.';
     }
 
-    res.status(500).json({ error: msg + hint });
+    res.status(err.status || 500).json({ error: msg + hint });
   }
 });
 
@@ -171,12 +175,12 @@ router.post('/compress-image', async (req: Request, res: Response): Promise<void
     const baseName = path.basename(file.originalname, path.extname(file.originalname));
     
     // Get compression options
-    const quality = parseInt(req.body.quality) || 80;
-    const maxWidth = req.body.maxWidth ? parseInt(req.body.maxWidth) : undefined;
-    const maxHeight = req.body.maxHeight ? parseInt(req.body.maxHeight) : undefined;
+    const quality = numberOption(req.body.quality, 80, 1, 100, 'Quality', true);
+    const maxWidth = req.body.maxWidth ? numberOption(req.body.maxWidth, 1, 1, 50000, 'maxWidth', true) : undefined;
+    const maxHeight = req.body.maxHeight ? numberOption(req.body.maxHeight, 1, 1, 50000, 'maxHeight', true) : undefined;
     
     // Determine output format (keep same or convert to more efficient format)
-    let outputFormat = inputExt;
+    let outputFormat = ['heic', 'heif'].includes(inputExt) ? 'png' : inputExt;
     if (req.body.format) {
       outputFormat = req.body.format.toLowerCase();
     }
@@ -201,15 +205,15 @@ router.post('/compress-image', async (req: Request, res: Response): Promise<void
       gif: 'image/gif', bmp: 'image/bmp',
     };
 
+    res.attachment(outputName);
     res.set({
       'Content-Type': mimeMap[outputFormat] || 'application/octet-stream',
-      'Content-Disposition': `attachment; filename="${outputName}"`,
       'X-Original-Size': String(file.size),
       'X-Compressed-Size': String(result.length),
     });
     res.send(result);
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    res.status(err.status || 500).json({ error: err.message });
   }
 });
 
@@ -230,30 +234,42 @@ router.post('/batch', async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    res.set({
-      'Content-Type': 'application/zip',
-      'Content-Disposition': `attachment; filename="converted-${targetFormat}.zip"`,
-    });
-
-    const archive = archiver('zip', { zlib: { level: 5 } });
-    archive.pipe(res);
-
-    for (const file of files) {
+    if (!imageOutputs.includes(targetFormat)) throw new ValidationError('Choose a supported image output format');
+    const quality = numberOption(req.body.quality, 90, 1, 100, 'Quality', true);
+    const width = req.body.width ? numberOption(req.body.width, 1, 1, 50000, 'Width', true) : undefined;
+    const height = req.body.height ? numberOption(req.body.height, 1, 1, 50000, 'Height', true) : undefined;
+    // Finish conversion before sending headers so a failed job returns a useful JSON error.
+    const results = [];
+    for (const [index, file] of files.entries()) {
       const baseName = path.basename(file.originalname, path.extname(file.originalname));
-      const converted = await convertImage(file.buffer, targetFormat as any);
-      archive.append(converted, { name: `${baseName}.${targetFormat}` });
+      const converted = await convertImage(file.buffer, targetFormat as any, { quality, width, height });
+      results.push({ name: `${index + 1}-${baseName}.${targetFormat}`, converted });
     }
+    res.attachment(`converted-${targetFormat}.zip`);
+    const archive = archiver('zip', { zlib: { level: 5 } });
+    archive.on('error', err => res.destroy(err));
+    archive.pipe(res);
+    for (const result of results) archive.append(result.converted, { name: result.name });
 
     await archive.finalize();
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    res.status(err.status || 500).json({ error: err.message });
   }
+});
+
+router.post('/images-to-pdf', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const files = (req.files as Record<string, Express.Multer.File[]>)?.files;
+    if (!files?.length) throw new ValidationError('Select at least one image');
+    const output = await imagesToPdf(files.map(file => file.buffer));
+    res.attachment('combined-images.pdf').type('pdf').send(output);
+  } catch (err: any) { res.status(err.status || 500).json({ error: err.message }); }
 });
 
 // ─── Supported Formats Endpoint ──────────────────────────
 
 router.get('/formats', (_req: Request, res: Response) => {
-  res.json(getSupportedConversions());
+  res.json({ ...getSupportedConversions(), conversions: conversionTargets() });
 });
 
 // ─── Helpers ─────────────────────────────────────────────

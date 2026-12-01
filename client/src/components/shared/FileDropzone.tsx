@@ -5,6 +5,7 @@ import { Upload, X, FileIcon } from 'lucide-react';
 import { useInternalDrop } from '@/hooks/useInternalDrop';
 
 interface FileDropzoneProps {
+  selectedFiles?: File[];
   onFilesSelected: (files: File[]) => void;
   accept?: Record<string, string[]>;
   multiple?: boolean;
@@ -14,6 +15,7 @@ interface FileDropzoneProps {
 }
 
 export default function FileDropzone({
+  selectedFiles,
   onFilesSelected,
   accept,
   multiple = false,
@@ -21,9 +23,12 @@ export default function FileDropzone({
   label = 'Drop your files here',
   hint = 'or click to browse',
 }: FileDropzoneProps) {
-  const [files, setFiles] = useState<File[]>([]);
+  const [localFiles, setFiles] = useState<File[]>([]);
+  const files = selectedFiles ?? localFiles;
+  const [rejection, setRejection] = useState('');
 
   const onDrop = useCallback((accepted: File[]) => {
+    setRejection('');
     const newFiles = multiple ? [...files, ...accepted].slice(0, maxFiles) : accepted.slice(0, 1);
     setFiles(newFiles);
     onFilesSelected(newFiles);
@@ -36,6 +41,7 @@ export default function FileDropzone({
     accept,
     multiple,
     maxFiles,
+    onDropRejected: rejected => setRejection(rejected.map(item => `${item.file.name}: ${item.errors.map(e => e.message).join(', ')}`).join('; ')),
   });
 
   const removeFile = (index: number) => {
@@ -78,6 +84,7 @@ export default function FileDropzone({
         </div>
       </div>
 
+      {rejection && <p role="alert" className="text-sm text-red-500">{rejection}</p>}
       {/* File List */}
       {files.length > 0 && (
         <div className="space-y-2">

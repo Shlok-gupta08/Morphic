@@ -163,7 +163,7 @@ export default function RemovePassword() {
         </div>
       }
     >
-      <FileDropzone
+      <FileDropzone selectedFiles={state.files}
         onFilesSelected={(files) => setState(prev => ({ ...prev, files }))}
         accept={{ 'application/pdf': ['.pdf'] }}
         label="Drop your protected PDF here"

@@ -1,3 +1,5 @@
+import { imageOutputs } from './formats.js';
+import { numberOption, ValidationError } from '../utils/validation.js';
 import sharp from 'sharp';
 import path from 'path';
 import fs from 'fs';
@@ -21,6 +23,10 @@ export async function convertImage(buffer: Buffer, targetFormat: ImageFormat, op
 } = {}): Promise<Buffer> {
   const { width, height, quality = 90, fit = 'inside' } = opts;
 
+  if (!imageOutputs.includes(targetFormat)) throw new ValidationError('Unsupported image output format');
+  numberOption(quality, 90, 1, 100, 'Quality', true);
+  if (width !== undefined) numberOption(width, 1, 1, 50000, 'Width', true);
+  if (height !== undefined) numberOption(height, 1, 1, 50000, 'Height', true);
   // HEIC/HEIF output is not supported
   if (targetFormat === 'heic' || targetFormat === 'heif') {
     throw new Error('HEIC/HEIF output is not supported. Please choose a different format like PNG, JPG, or WebP.');
@@ -28,17 +34,17 @@ export async function convertImage(buffer: Buffer, targetFormat: ImageFormat, op
 
   // Handle SVG output via ImageMagick
   if (targetFormat === 'svg') {
-    return convertWithImageMagick(buffer, 'svg');
+    return convertWithImageMagick(buffer, 'svg', opts);
   }
 
   // Handle BMP and ICO via ImageMagick
   if (targetFormat === 'bmp' || targetFormat === 'ico') {
-    return convertWithImageMagick(buffer, targetFormat);
+    return convertWithImageMagick(buffer, targetFormat, opts);
   }
 
   // Try sharp first - it can handle HEIC input if libvips has heif support
   try {
-    let pipeline = sharp(buffer);
+    let pipeline = sharp(buffer).rotate();
 
     if (width || height) {
       pipeline = pipeline.resize(width, height, { fit, withoutEnlargement: true });
@@ -78,7 +84,7 @@ export async function convertImage(buffer: Buffer, targetFormat: ImageFormat, op
   } catch (sharpError: any) {
     // If sharp fails (e.g., HEIC without libvips heif support), try ImageMagick
     if (sharpError.message?.includes('heif') || sharpError.message?.includes('unsupported') || sharpError.message?.includes('Input file')) {
-      return convertWithImageMagick(buffer, targetFormat);
+      return convertWithImageMagick(buffer, targetFormat, opts);
     }
     throw sharpError;
   }
@@ -189,7 +195,7 @@ export async function pdfToImages(pdfBuffer: Buffer, format: 'png' | 'jpeg' = 'p
     // Collect output files
     const files = fs.readdirSync(tmpDir)
       .filter(f => f.startsWith('page-') && f.endsWith('.' + format))
-      .sort()
+      .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
       .map(f => {
         const imgBuffer = readTempFile(path.join(tmpDir, f));
         // Validate each image
@@ -216,8 +222,7 @@ export async function imagesToPdf(imageBuffers: Buffer[]): Promise<Buffer> {
   const doc = await PDFDocument.create();
 
   for (const imgBuf of imageBuffers) {
-    const meta = await sharp(imgBuf).metadata();
-    const pngBuf = await sharp(imgBuf).png().toBuffer();
+    const { data: pngBuf, info: meta } = await sharp(imgBuf).rotate().png().toBuffer({ resolveWithObject: true });
     const img = await doc.embedPng(pngBuf);
 
     const page = doc.addPage([meta.width || 612, meta.height || 792]);
@@ -233,13 +238,16 @@ export async function imagesToPdf(imageBuffers: Buffer[]): Promise<Buffer> {
 
 // ─── ImageMagick fallback ────────────────────────────────
 
-async function convertWithImageMagick(buffer: Buffer, targetFormat: string): Promise<Buffer> {
+async function convertWithImageMagick(buffer: Buffer, targetFormat: string, opts: { width?: number; height?: number; quality?: number } = {}): Promise<Buffer> {
   const tmpDir = createTempDir();
   try {
     const input = writeTempFile(tmpDir, 'input', buffer);
     const output = path.join(tmpDir, `output.${targetFormat}`);
 
-    const result = await exec(config.bins.imagemagick, ['convert', input, output]);
+    const args = path.basename(config.bins.imagemagick).startsWith('convert') ? [input] : ['convert', input];
+    if (opts.width || opts.height) args.push('-resize', `${opts.width || ''}x${opts.height || ''}>`);
+    args.push('-quality', String(opts.quality ?? 90), output);
+    const result = await exec(config.bins.imagemagick, args);
     if (result.code !== 0) {
       throw new Error(`ImageMagick convert failed: ${result.stderr || 'Unknown error'}`);
     }

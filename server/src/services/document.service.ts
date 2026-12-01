@@ -1,3 +1,4 @@
+import { pathToFileURL } from 'url';
 import path from 'path';
 import fs from 'fs';
 import { exec } from '../utils/exec.js';
@@ -32,7 +33,7 @@ export async function officeToPdf(buffer: Buffer, inputFilename: string): Promis
       '--headless',
       '--norestore',
       '--nofirststartwizard',
-      `-env:UserInstallation=file:///${userProfile.replace(/\\/g, '/')}`,
+      `-env:UserInstallation=${pathToFileURL(userProfile).href}`,
       '--convert-to', 'pdf',
       '--outdir', tmpDir,
       input,
@@ -92,7 +93,7 @@ export async function pdfToOffice(buffer: Buffer, targetFormat: string): Promise
       '--headless',
       '--norestore',
       '--nofirststartwizard',
-      `-env:UserInstallation=file:///${userProfile.replace(/\\/g, '/')}`,
+      `-env:UserInstallation=${pathToFileURL(userProfile).href}`,
       '--infilter=writer_pdf_import',
       '--convert-to', loFormat,
       '--outdir', tmpDir,
@@ -115,7 +116,7 @@ export async function pdfToOffice(buffer: Buffer, targetFormat: string): Promise
     const outputBuffer = readTempFile(path.join(tmpDir, outputFile));
     
     // Validate the output file has content
-    if (outputBuffer.length < 100) {
+    if (outputBuffer.length === 0) {
       throw new Error(`Conversion produced an unusually small file (${outputBuffer.length} bytes). The source PDF may not be convertible to ${targetFormat}.`);
     }
 
@@ -149,7 +150,7 @@ export async function convertEbook(buffer: Buffer, inputFilename: string, target
     }
 
     const outputBuffer = readTempFile(output);
-    if (outputBuffer.length < 100) {
+    if (outputBuffer.length === 0) {
       throw new Error(`Calibre produced an unusually small file (${outputBuffer.length} bytes). The ebook may not be convertible.`);
     }
 
@@ -196,4 +197,22 @@ function simpleMarkdownToHtml(md: string): string {
     .replace(/\n\n/g, '</p><p>')
     .replace(/^/, '<p>')
     .replace(/$/, '</p>');
+}
+
+/** Convert within an office document family using an isolated output directory. */
+export async function convertOffice(buffer: Buffer, filename: string, format: string): Promise<Buffer> {
+  const dir = createTempDir();
+  try {
+    const input = writeTempFile(dir, filename, buffer);
+    const outputDir = path.join(dir, 'output');
+    fs.mkdirSync(outputDir);
+    const result = await exec(config.bins.libreoffice, [
+      '--headless', '--norestore', '--nofirststartwizard',
+      `-env:UserInstallation=${pathToFileURL(path.join(dir, 'profile')).href}`,
+      '--convert-to', format, '--outdir', outputDir, input,
+    ], { timeoutMs: 120000 });
+    const output = path.join(outputDir, path.basename(filename, path.extname(filename)) + '.' + format);
+    if (result.code !== 0 || !fs.existsSync(output)) throw new Error(`LibreOffice conversion failed: ${result.stderr || result.stdout}`);
+    return readTempFile(output);
+  } finally { cleanupTempDir(dir); }
 }

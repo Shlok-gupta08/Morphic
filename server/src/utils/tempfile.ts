@@ -21,7 +21,7 @@ export function cleanupTempDir(dir: string): void {
 
 /** Write an uploaded buffer to temp and return file path */
 export function writeTempFile(dir: string, filename: string, data: Buffer): string {
-  const filePath = path.join(dir, filename);
+  const filePath = path.join(dir, path.basename(filename.replace(/\\/g, '/')));
   fs.writeFileSync(filePath, data);
   return filePath;
 }

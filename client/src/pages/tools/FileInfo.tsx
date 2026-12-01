@@ -1,3 +1,4 @@
+import PdfMetadataEditor from '@/components/shared/PdfMetadataEditor';
 import { useState, useCallback, useEffect } from 'react';
 import { Info, X, GripVertical, FileText, Image as ImageIcon, Video as VideoIcon } from 'lucide-react';
 import { AnimatePresence, Reorder, useDragControls } from 'framer-motion';
@@ -298,6 +299,7 @@ export default function FileInfo() {
                             </div>
                         </div>
                     )}
+                    {meta.pdfMeta && <PdfMetadataEditor key={selectedItem.id} file={selectedItem.file} metadata={meta.pdfMeta} />}
                 </div>
             </div>
         );
