@@ -26,7 +26,7 @@ export const config = {
       '/usr/local/bin/ffmpeg',
       '/usr/bin/ffmpeg',
     ]),
-    ghostscript: process.env.GS_PATH || findBin('gswin64c', [
+    ghostscript: process.env.GS_PATH || findBin(process.platform === 'win32' ? 'gswin64c' : 'gs', [
       ...findGhostscriptWindows(),
       '/opt/homebrew/bin/gs',
       '/usr/local/bin/gs',

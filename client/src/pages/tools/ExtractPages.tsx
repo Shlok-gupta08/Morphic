@@ -32,8 +32,7 @@ const handle = async () => {
   setStatus('processing');
   setError('');
   try {
-    const pageNums = state.pages.split(',').map(s => parseInt(s.trim())).filter(n => !isNaN(n));
-    const blob = await apiExtractPages(state.files[0], JSON.stringify(pageNums));
+    const blob = await apiExtractPages(state.files[0], state.pages);
 
     const newResult: PreviewResult = {
       id: crypto.randomUUID(),
@@ -156,7 +155,7 @@ return (
       </div>
     }
   >
-    <FileDropzone
+    <FileDropzone selectedFiles={state.files}
       onFilesSelected={(files) => setState(prev => ({ ...prev, files }))}
       accept={{ 'application/pdf': ['.pdf'] }}
       label="Drop your PDF here"
@@ -168,12 +167,12 @@ return (
           <label className="text-xs font-medium text-ink-muted uppercase tracking-wider mb-2 block">Pages to extract</label>
           <input
             type="text"
-            placeholder="e.g. 1, 3, 5, 7"
+            placeholder="e.g. 1-3, 5, 7"
             value={state.pages}
             onChange={e => setState(prev => ({ ...prev, pages: e.target.value }))}
             className="input-field"
           />
-          <p className="text-[11px] text-ink-faint mt-1">Comma-separated page numbers</p>
+          <p className="text-[11px] text-ink-faint mt-1">Page numbers and ranges, e.g. 1-3, 5, 7</p>
         </div>
       </div>
     )}

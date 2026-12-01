@@ -276,7 +276,7 @@ export default function OcrTool() {
         </div >
       }
     >
-      <FileDropzone
+      <FileDropzone selectedFiles={state.files}
         onFilesSelected={onFilesSelected}
         accept={{
           'application/pdf': ['.pdf'],

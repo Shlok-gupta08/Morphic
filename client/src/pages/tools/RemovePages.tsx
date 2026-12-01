@@ -85,7 +85,7 @@ const handle = async () => {
   setProgress(0);
   setError('');
   try {
-    const blob = await removePages(state.files[0], parsed.join(','));
+    const blob = await removePages(state.files[0], state.rangeInput);
 
     const newResult: PreviewResult = {
       id: crypto.randomUUID(),
@@ -209,7 +209,7 @@ return (
       </div>
     }
   >
-    <FileDropzone
+    <FileDropzone selectedFiles={state.files}
       onFilesSelected={onFilesSelected}
       accept={{ 'application/pdf': ['.pdf'] }}
       label="Drop your PDF here"

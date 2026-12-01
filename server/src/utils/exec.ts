@@ -33,14 +33,14 @@ export function exec(
 
     const timer = setTimeout(() => {
       proc.kill('SIGKILL');
-      reject(new Error(`Command timed out after ${timeoutMs}ms: ${command} ${args.join(' ')}`));
+      reject(new Error(`Command timed out after ${timeoutMs}ms: ${command}`));
     }, timeoutMs);
 
     proc.on('close', (code) => {
       clearTimeout(timer);
       const exitCode = code ?? 1;
       if (exitCode !== 0) {
-        logger.warn(`Command exited with code ${exitCode}: ${command} ${args.slice(0, 3).join(' ')}...`);
+        logger.warn(`Command exited with code ${exitCode}: ${command}`);
       }
       resolve({ stdout, stderr, code: exitCode });
     });

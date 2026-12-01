@@ -86,7 +86,7 @@ const isProcessing = status === 'processing';
 return (
   <ToolPageWrapper
     title="Flatten PDF"
-    description="Flatten form fields and annotations into the PDF content"
+    description="Flatten form fields into the PDF content"
     icon={Layers}
     onUndo={undo}
     onRedo={redo}
@@ -163,7 +163,7 @@ return (
       </div>
     }
   >
-    <FileDropzone
+    <FileDropzone selectedFiles={state.files}
       onFilesSelected={(files) => setState(prev => ({ ...prev, files }))}
       accept={{ 'application/pdf': ['.pdf'] }}
       label="Drop your PDF here"

@@ -47,7 +47,7 @@ export const TOOLS: Tool[] = [
   // ── Tools ───────────────────────────
   { id: 'compress', name: 'Compress Files', description: 'Reduce PDF and image file sizes', icon: Minimize2, category: 'pdf-tools', path: '/tools/compress' },
   { id: 'repair', name: 'Repair PDF', description: 'Fix corrupted or broken PDF files', icon: Wrench, category: 'pdf-tools', path: '/tools/repair' },
-  { id: 'flatten', name: 'Flatten PDF', description: 'Flatten form fields and annotations', icon: Layers, category: 'pdf-tools', path: '/tools/flatten' },
+  { id: 'flatten', name: 'Flatten PDF', description: 'Flatten PDF form fields', icon: Layers, category: 'pdf-tools', path: '/tools/flatten' },
   { id: 'ocr', name: 'OCR', description: 'Extract text from images and scanned PDFs', icon: ScanLine, category: 'pdf-tools', path: '/tools/ocr' },
   { id: 'metadata', name: 'File Info', description: 'View and edit file metadata', icon: Info, category: 'pdf-tools', path: '/tools/metadata' },
 ];

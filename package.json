@@ -11,6 +11,7 @@
   },
   "keywords": ["pdf", "converter", "image", "ocr", "merge", "split", "compress", "local", "privacy"],
   "scripts": {
+    "test": "npm --prefix server test",
     "dev": "concurrently \"npm run dev:server\" \"npm run dev:client\"",
     "dev:server": "cd server && npm run dev",
     "dev:client": "cd client && npm run dev",

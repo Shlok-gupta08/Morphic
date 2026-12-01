@@ -1,3 +1,4 @@
+import { parsePages, ValidationError, numberOption } from '../utils/validation.js';
 import { PDFDocument, degrees, rgb, StandardFonts, PageSizes } from 'pdf-lib';
 import fs from 'fs';
 import path from 'path';
@@ -53,7 +54,7 @@ export async function splitPdfAll(buffer: Buffer): Promise<Buffer[]> {
 export async function extractPages(buffer: Buffer, pages: number[]): Promise<Buffer> {
   const src = await PDFDocument.load(buffer);
   const doc = await PDFDocument.create();
-  const indices = pages.map(p => p - 1);
+  const indices = parsePages(pages, src.getPageCount()).map(p => p - 1);
   const copied = await doc.copyPages(src, indices);
   copied.forEach(p => doc.addPage(p));
   return Buffer.from(await doc.save());
@@ -64,6 +65,8 @@ export async function extractPages(buffer: Buffer, pages: number[]): Promise<Buf
 export async function removePages(buffer: Buffer, pagesToRemove: number[]): Promise<Buffer> {
   const src = await PDFDocument.load(buffer);
   const total = src.getPageCount();
+  pagesToRemove = parsePages(pagesToRemove, total);
+  if (pagesToRemove.length === total) throw new ValidationError("Cannot remove every page from a PDF");
   const keep = Array.from({ length: total }, (_, i) => i + 1)
     .filter(p => !pagesToRemove.includes(p));
   return extractPages(buffer, keep);
@@ -73,11 +76,12 @@ export async function removePages(buffer: Buffer, pagesToRemove: number[]): Prom
 
 export async function rotatePdf(buffer: Buffer, angle: number, pages?: number[]): Promise<Buffer> {
   const doc = await PDFDocument.load(buffer);
-  const targets = pages || Array.from({ length: doc.getPageCount() }, (_, i) => i + 1);
+  if (!Number.isInteger(angle) || angle % 90 !== 0) throw new ValidationError("Rotation must be a multiple of 90 degrees");
+  const targets = pages === undefined ? doc.getPageIndices().map(i => i + 1) : parsePages(pages, doc.getPageCount());
   for (const p of targets) {
     const page = doc.getPage(p - 1);
     const current = page.getRotation().angle;
-    page.setRotation(degrees(current + angle));
+    page.setRotation(degrees(((current + angle) % 360 + 360) % 360));
   }
   return Buffer.from(await doc.save());
 }
@@ -90,6 +94,9 @@ export async function addPageNumbers(buffer: Buffer, opts: {
   fontSize?: number;
 } = {}): Promise<Buffer> {
   const { position = 'bottom-center', startFrom = 1, fontSize = 12 } = opts;
+  numberOption(startFrom, 1, 0, 1000000, 'Start number', true);
+  numberOption(fontSize, 12, 1, 144, 'Font size');
+  if (!['bottom-center', 'bottom-right', 'bottom-left'].includes(position)) throw new ValidationError('Invalid numbering position');
   const doc = await PDFDocument.load(buffer);
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const pages = doc.getPages();
@@ -118,6 +125,9 @@ export async function addWatermark(buffer: Buffer, text: string, opts: {
   rotation?: number;
 } = {}): Promise<Buffer> {
   const { fontSize = 48, opacity = 0.15, rotation = -45 } = opts;
+  numberOption(fontSize, 48, 1, 300, 'Font size');
+  numberOption(opacity, 0.15, 0, 1, 'Opacity');
+  numberOption(rotation, -45, -360, 360, 'Rotation');
   const doc = await PDFDocument.load(buffer);
   const font = await doc.embedFont(StandardFonts.HelveticaBold);
   const pages = doc.getPages();
@@ -166,10 +176,10 @@ export async function setMetadata(buffer: Buffer, meta: {
   creator?: string;
 }): Promise<Buffer> {
   const doc = await PDFDocument.load(buffer);
-  if (meta.title) doc.setTitle(meta.title);
-  if (meta.author) doc.setAuthor(meta.author);
-  if (meta.subject) doc.setSubject(meta.subject);
-  if (meta.creator) doc.setCreator(meta.creator);
+  if (meta.title !== undefined) doc.setTitle(meta.title);
+  if (meta.author !== undefined) doc.setAuthor(meta.author);
+  if (meta.subject !== undefined) doc.setSubject(meta.subject);
+  if (meta.creator !== undefined) doc.setCreator(meta.creator);
   return Buffer.from(await doc.save());
 }
 
@@ -178,17 +188,14 @@ export async function setMetadata(buffer: Buffer, meta: {
 export async function flattenPdf(buffer: Buffer): Promise<Buffer> {
   const doc = await PDFDocument.load(buffer);
   const form = doc.getForm();
-  try {
-    form.flatten();
-  } catch {
-    // No form fields — already flat
-  }
+  form.flatten();
   return Buffer.from(await doc.save());
 }
 
 // ─── Compress (via Ghostscript) ──────────────────────────
 
 export async function compressPdf(buffer: Buffer, quality: 'screen' | 'ebook' | 'printer' | 'prepress' = 'ebook'): Promise<Buffer> {
+  if (!['screen', 'ebook', 'printer', 'prepress'].includes(quality)) throw new ValidationError('Invalid compression quality');
   const tmpDir = createTempDir();
   try {
     const input = writeTempFile(tmpDir, 'input.pdf', buffer);
@@ -219,21 +226,10 @@ export async function repairPdf(buffer: Buffer): Promise<Buffer> {
     const input = writeTempFile(tmpDir, 'input.pdf', buffer);
     const output = path.join(tmpDir, 'output.pdf');
 
-    const result = await exec(config.bins.qpdf, [
-      '--replace-input', input,
-    ]);
-
-    // qpdf replaces in-place, so re-read
-    if (fs.existsSync(input)) {
-      return readTempFile(input);
+    const result = await exec(config.bins.qpdf, ['--linearize', input, output]);
+    if (![0, 3].includes(result.code) || !fs.existsSync(output)) {
+      throw new Error(`QPDF repair failed: ${result.stderr || 'No repaired file produced'}`);
     }
-
-    // fallback: try linearize approach
-    const result2 = await exec(config.bins.qpdf, [
-      '--linearize', input, output,
-    ]);
-    // QPDF exit codes: 0=success, 2=error, 3=warnings (but succeeded)
-    if (result2.code !== 0 && result2.code !== 3) throw new Error(`QPDF repair failed: ${result2.stderr}`);
     return readTempFile(output);
   } finally {
     cleanupTempDir(tmpDir);
@@ -299,19 +295,7 @@ export async function removePassword(buffer: Buffer, password: string): Promise<
     const result = await exec(config.bins.qpdf, args);
     // QPDF exit codes: 0=success, 2=error, 3=warnings (but succeeded)
     if (result.code !== 0 && result.code !== 3) {
-      // Try alternative: just copy with password to remove restrictions
-      const altArgs = [
-        `--password=${password}`,
-        '--replace-input',
-        input,
-      ];
-      const altResult = await exec(config.bins.qpdf, altArgs);
-      if (altResult.code !== 0 && altResult.code !== 3) {
-        throw new Error(
-          `QPDF decrypt failed. Is the password correct? Error: ${altResult.stderr || result.stderr}`
-        );
-      }
-      return readTempFile(input);
+      throw new Error(`QPDF decrypt failed. Check the password. ${result.stderr}`);
     }
 
     if (!fs.existsSync(output)) {
@@ -356,23 +340,5 @@ export async function editPdf(buffer: Buffer, edits: Array<{
 // ─── Helpers ─────────────────────────────────────────────
 
 function parseRanges(input: string, total: number): number[][] {
-  // Format: "1-3,5,7-9" → [[1,2,3],[5],[7,8,9]]
-  // Or "1-3;5-7" to split into separate PDFs per range
-  const groups = input.split(';').map(g => g.trim());
-  return groups.map(group => {
-    const pages: number[] = [];
-    const parts = group.split(',').map(s => s.trim());
-    for (const part of parts) {
-      if (part.includes('-')) {
-        const [start, end] = part.split('-').map(Number);
-        for (let i = Math.max(1, start); i <= Math.min(total, end); i++) {
-          pages.push(i);
-        }
-      } else {
-        const n = Number(part);
-        if (n >= 1 && n <= total) pages.push(n);
-      }
-    }
-    return pages;
-  }).filter(g => g.length > 0);
+  return input.split(';').map(group => parsePages(group, total));
 }

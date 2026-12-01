@@ -5,7 +5,7 @@ import ToolPageWrapper from '@/components/shared/ToolPageWrapper';
 import FileDropzone from '@/components/shared/FileDropzone';
 import ProcessingResult, { type ProcessingStatus } from '@/components/shared/ProcessingResult';
 import PreviewPanel, { type PreviewResult } from '@/components/shared/PreviewPanel';
-import { compressPdf, compressImage, saveFile, downloadBlob } from '@/services/api';
+import { resultFilename, compressPdf, compressImage, saveFile, downloadBlob } from '@/services/api';
 
 const PDF_QUALITIES = [
   { value: 'screen', label: 'Maximum', description: 'Smallest file, lower quality' },
@@ -88,7 +88,10 @@ export default function CompressFile() {
   const activeResult = tabResults.find(r => r.id === state.activeResultId);
 
   const handleFiles = (files: File[]) => {
-    if (files.length === 0) return;
+    if (files.length === 0) {
+      setState(prev => ({ ...prev, ...(prev.activeTab === 'pdf' ? { pdfFiles: [] } : { imageFiles: [] }), activeResultId: null }));
+      setStatus('idle'); return;
+    }
     const file = files[0];
     const type = getFileType(file);
 
@@ -140,7 +143,7 @@ export default function CompressFile() {
 
       const newResult: PreviewResult = {
         id: crypto.randomUUID(),
-        name: outputName,
+        name: resultFilename(blob, outputName),
         blob
       };
 
@@ -294,7 +297,7 @@ export default function CompressFile() {
           </button>
         </div>
 
-        <FileDropzone
+        <FileDropzone selectedFiles={activeFile ? [activeFile] : []}
           onFilesSelected={handleFiles}
           accept={{
             'application/pdf': ['.pdf'],

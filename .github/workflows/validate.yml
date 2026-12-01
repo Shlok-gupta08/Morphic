@@ -1,0 +1,19 @@
+name: Validate suite
+on:
+  push:
+  pull_request:
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install conversion engines
+        run: sudo apt-get update && sudo apt-get install -y libreoffice ghostscript qpdf tesseract-ocr tesseract-ocr-eng imagemagick ffmpeg
+      - run: npm run install:all
+      - run: npm run build:all
+      - run: npm test

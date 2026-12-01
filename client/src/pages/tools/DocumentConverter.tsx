@@ -5,7 +5,7 @@ import ToolPageWrapper from '@/components/shared/ToolPageWrapper';
 import FileDropzone from '@/components/shared/FileDropzone';
 import ProcessingResult, { type ProcessingStatus } from '@/components/shared/ProcessingResult';
 import PreviewPanel, { type PreviewResult } from '@/components/shared/PreviewPanel';
-import { convertFile, saveFile, downloadBlob, getSupportedFormats } from '@/services/api';
+import { resultFilename, convertFile, saveFile, downloadBlob, getSupportedFormats } from '@/services/api';
 
 interface FormatGroup {
   label: string;
@@ -47,11 +47,7 @@ export default function DocumentConverter() {
     // Build groups from supported formats
     const targets = supportedFormats[ext] || [];
     if (targets.length === 0) {
-      // Provide common defaults if API doesn't have this format
-      return [
-        { label: 'Documents', formats: ['pdf', 'docx', 'txt', 'html', 'rtf', 'odt'] },
-        { label: 'Images', formats: ['png', 'jpg', 'webp', 'svg', 'gif', 'bmp'] },
-      ];
+      return [];
     }
 
     const docFormats = targets.filter((f: string) =>
@@ -84,7 +80,7 @@ export default function DocumentConverter() {
 
       const newResult: PreviewResult = {
         id: crypto.randomUUID(),
-        name: `${state.files[0].name.replace(/\.[^.]+$/, '')}.${state.targetFormat}`,
+        name: resultFilename(blob, `${state.files[0].name.replace(/\.[^.]+$/, '')}.${state.targetFormat}`),
         blob
       };
 
@@ -212,7 +208,7 @@ export default function DocumentConverter() {
         </div>
       }
     >
-      <FileDropzone
+      <FileDropzone selectedFiles={state.files}
         onFilesSelected={(selected) => {
           setState(prev => ({
             ...prev,
@@ -260,6 +256,7 @@ export default function DocumentConverter() {
             </div>
           </div>
 
+          {groups.length === 0 && <p role="status" className="text-sm text-ink-muted">No conversion targets available for this file. Check the server connection or choose a supported file type.</p>}
           {/* Target format selection */}
           {groups.map((group) => (
             <div key={group.label}>

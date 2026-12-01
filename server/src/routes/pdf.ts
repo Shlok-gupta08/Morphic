@@ -1,3 +1,4 @@
+import { parsePages, numberOption } from '../utils/validation.js';
 import { Router, Request, Response } from 'express';
 import {
   compressPdf,
@@ -35,7 +36,7 @@ router.post('/compress', async (req: Request, res: Response): Promise<void> => {
     });
     res.send(result);
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    res.status(err.status || 500).json({ error: err.message });
   }
 });
 
@@ -53,7 +54,7 @@ router.post('/repair', async (req: Request, res: Response): Promise<void> => {
     });
     res.send(result);
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    res.status(err.status || 500).json({ error: err.message });
   }
 });
 
@@ -71,7 +72,7 @@ router.post('/flatten', async (req: Request, res: Response): Promise<void> => {
     });
     res.send(result);
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    res.status(err.status || 500).json({ error: err.message });
   }
 });
 
@@ -82,8 +83,8 @@ router.post('/rotate', async (req: Request, res: Response): Promise<void> => {
     const file = req.file;
     if (!file) { res.status(400).json({ error: 'PDF file required' }); return; }
 
-    const angle = parseInt(req.body.angle) || 90;
-    const pages = req.body.pages ? JSON.parse(req.body.pages) : undefined;
+    const angle = numberOption(req.body.angle, 90, -360, 360, 'Angle', true);
+    const pages = req.body.pages ? parsePages(req.body.pages) : undefined;
     const result = await rotatePdf(file.buffer, angle, pages);
 
     res.set({
@@ -92,7 +93,7 @@ router.post('/rotate', async (req: Request, res: Response): Promise<void> => {
     });
     res.send(result);
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    res.status(err.status || 500).json({ error: err.message });
   }
 });
 
@@ -103,7 +104,7 @@ router.post('/extract-pages', async (req: Request, res: Response): Promise<void>
     const file = req.file;
     if (!file) { res.status(400).json({ error: 'PDF file required' }); return; }
 
-    const pages = JSON.parse(req.body.pages || '[]') as number[];
+    const pages = parsePages(req.body.pages);
     if (pages.length === 0) { res.status(400).json({ error: 'Pages array required' }); return; }
 
     const result = await extractPages(file.buffer, pages);
@@ -113,7 +114,7 @@ router.post('/extract-pages', async (req: Request, res: Response): Promise<void>
     });
     res.send(result);
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    res.status(err.status || 500).json({ error: err.message });
   }
 });
 
@@ -124,16 +125,7 @@ router.post('/remove-pages', async (req: Request, res: Response): Promise<void> 
     const file = req.file;
     if (!file) { res.status(400).json({ error: 'PDF file required' }); return; }
 
-    let pages: number[];
-    const raw = req.body.pages || '';
-    try {
-      // Try parsing as JSON array first
-      pages = JSON.parse(raw);
-    } catch {
-      // Parse as comma-separated string: "1,2,5,7"
-      pages = raw.split(',').map((s: string) => parseInt(s.trim(), 10)).filter((n: number) => !isNaN(n) && n >= 1);
-    }
-    if (pages.length === 0) { res.status(400).json({ error: 'Pages required (e.g. "1,2,5" or "[1,2,5]")' }); return; }
+    const pages = parsePages(req.body.pages);
 
     const result = await removePages(file.buffer, pages);
     res.set({
@@ -142,7 +134,7 @@ router.post('/remove-pages', async (req: Request, res: Response): Promise<void> 
     });
     res.send(result);
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    res.status(err.status || 500).json({ error: err.message });
   }
 });
 
@@ -155,8 +147,8 @@ router.post('/page-numbers', async (req: Request, res: Response): Promise<void> 
 
     const result = await addPageNumbers(file.buffer, {
       position: req.body.position || 'bottom-center',
-      startFrom: parseInt(req.body.startFrom) || 1,
-      fontSize: parseInt(req.body.fontSize) || 12,
+      startFrom: numberOption(req.body.startFrom, 1, 0, 1000000, 'startFrom'),
+      fontSize: numberOption(req.body.fontSize, 12, 1, 300, 'fontSize'),
     });
 
     res.set({
@@ -165,7 +157,7 @@ router.post('/page-numbers', async (req: Request, res: Response): Promise<void> 
     });
     res.send(result);
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    res.status(err.status || 500).json({ error: err.message });
   }
 });
 
@@ -178,9 +170,9 @@ router.post('/watermark', async (req: Request, res: Response): Promise<void> => 
 
     const text = req.body.text || 'WATERMARK';
     const result = await addWatermark(file.buffer, text, {
-      fontSize: parseInt(req.body.fontSize) || 48,
-      opacity: parseFloat(req.body.opacity) || 0.15,
-      rotation: parseInt(req.body.rotation) || -45,
+      fontSize: numberOption(req.body.fontSize, 48, 1, 300, 'fontSize'),
+      opacity: numberOption(req.body.opacity, 0.15, 0, 1, 'opacity'),
+      rotation: numberOption(req.body.rotation, -45, -360, 360, 'rotation'),
     });
 
     res.set({
@@ -189,7 +181,7 @@ router.post('/watermark', async (req: Request, res: Response): Promise<void> => 
     });
     res.send(result);
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    res.status(err.status || 500).json({ error: err.message });
   }
 });
 
@@ -203,7 +195,7 @@ router.post('/metadata', async (req: Request, res: Response): Promise<void> => {
     const info = await getMetadata(file.buffer);
     res.json(info);
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    res.status(err.status || 500).json({ error: err.message });
   }
 });
 
@@ -225,7 +217,7 @@ router.post('/metadata/update', async (req: Request, res: Response): Promise<voi
     });
     res.send(result);
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    res.status(err.status || 500).json({ error: err.message });
   }
 });
 
@@ -246,7 +238,7 @@ router.post('/add-password', async (req: Request, res: Response): Promise<void> 
     });
     res.send(result);
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    res.status(err.status || 500).json({ error: err.message });
   }
 });
 
@@ -265,7 +257,7 @@ router.post('/remove-password', async (req: Request, res: Response): Promise<voi
     });
     res.send(result);
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    res.status(err.status || 500).json({ error: err.message });
   }
 });
 
@@ -294,7 +286,7 @@ router.post('/edit', async (req: Request, res: Response): Promise<void> => {
         page: parseInt(req.body.page) || 1,
         x: parseFloat(req.body.x) || 50,
         y: parseFloat(req.body.y) || 50,
-        fontSize: parseInt(req.body.fontSize) || 12,
+        fontSize: numberOption(req.body.fontSize, 12, 1, 300, 'fontSize'),
       }];
     }
 
@@ -310,7 +302,7 @@ router.post('/edit', async (req: Request, res: Response): Promise<void> => {
     });
     res.send(result);
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    res.status(err.status || 500).json({ error: err.message });
   }
 });
 

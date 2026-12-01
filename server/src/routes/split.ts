@@ -50,7 +50,7 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
 
     await archive.finalize();
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    res.status(err.status || 500).json({ error: err.message });
   }
 });
 

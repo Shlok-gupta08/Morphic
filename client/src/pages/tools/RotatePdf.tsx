@@ -11,6 +11,7 @@ export default function RotatePdf() {
   const { state, setState, undo, redo, clear, canUndo, canRedo, isLoading } = useModuleState<{
     files: File[];
     angle: number;
+    pages?: string;
     results: PreviewResult[];
     activeResultId: string | null;
     closedResults: PreviewResult[];
@@ -32,7 +33,7 @@ export default function RotatePdf() {
     setStatus('processing');
     setError('');
     try {
-      const blob = await rotatePdf(state.files[0], String(state.angle));
+      const blob = await rotatePdf(state.files[0], String(state.angle), state.pages?.trim() || undefined);
 
       const newResult: PreviewResult = {
         id: crypto.randomUUID(),
@@ -77,7 +78,7 @@ export default function RotatePdf() {
   return (
     <ToolPageWrapper
       title="Rotate Pages"
-      description="Rotate all pages in a PDF by a specified angle"
+      description="Rotate every page or a selected range"
       icon={RotateCw}
       onUndo={undo}
       onRedo={redo}
@@ -155,7 +156,7 @@ export default function RotatePdf() {
         </div>
       }
     >
-      <FileDropzone
+      <FileDropzone selectedFiles={state.files}
         onFilesSelected={(files) => setState(prev => ({ ...prev, files }))}
         accept={{ 'application/pdf': ['.pdf'] }}
         label="Drop your PDF here"
@@ -163,6 +164,9 @@ export default function RotatePdf() {
 
       {state.files.length > 0 && (
         <div className="p-6 rounded-2xl bg-surface-100 border border-surface-300 space-y-5">
+          <label className="block text-xs text-ink-muted">Pages (leave blank for all)
+            <input className="input-field mt-2" placeholder="e.g. 1-3, 5" value={state.pages || ''} onChange={event => setState(prev => ({ ...prev, pages: event.target.value }))} />
+          </label>
           <div>
             <label className="text-xs font-medium text-ink-muted uppercase tracking-wider mb-2 block">Rotation</label>
             <div className="flex gap-3">
